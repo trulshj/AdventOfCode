@@ -1,28 +1,41 @@
 import atexit
+import json
+import os
 import re
 from collections.abc import Callable
 
 from utils import input as _input
 from utils.timer import format_duration, start_timer
 
+# run_all.py sets this to a file path; timings and answers are written there.
+REPORT_ENV = "AOC_REPORT_FILE"
 
 _total = start_timer()
 _lap = start_timer()
+_part_times: dict[int, float] = {}
+_answers: dict[int, str] = {}
 
 
-def _print_total():
-    print(f"Total: {format_duration(_total.lap())}")
+def _finish():
+    total = _total.lap()
+    print(f"Total: {format_duration(total)}")
+    if path := os.environ.get(REPORT_ENV):
+        with open(path, "w") as f:
+            json.dump({"total": total, "parts": _part_times, "answers": _answers}, f)
 
 
 # When run as a dayXX.py script: print a title now and the total time at exit.
 if _found := _input.day_file():
     _path, _day = _found
     print(f" AoC {_path.parent.name} - Day {_day} ".center(32, "#"))
-    atexit.register(_print_total)
+    atexit.register(_finish)
 
 
 def _answer(part: int, data):
-    print(f"Part {part}: {data}  ({format_duration(_lap.lap())})")
+    elapsed = _lap.lap()
+    _part_times[part] = elapsed
+    _answers[part] = str(data)
+    print(f"Part {part}: {data}  ({format_duration(elapsed)})")
 
 
 def p1(data):
