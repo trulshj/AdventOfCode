@@ -6,5 +6,5 @@ c = [value for value, _ in Counter(int(x) for x in aoc.lines()).most_common()]
 part1 = prod(c[:3])
 part2 = prod(c[-3:])
 
-print(part1)
-print(part2)
+aoc.p1(part1)
+aoc.p2(part2)

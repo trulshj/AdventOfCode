@@ -1,12 +1,11 @@
 from collections import deque
 
-import utils.callee as callee
+from utils import input as _input
 
 
 def input_grid():
-    path = callee.get_input_path()
-    with open(path) as f:
-        return Grid([list(x.rstrip()) for x in f.readlines()])
+    return Grid([list(line) for line in _input.raw().splitlines()])
+
 
 def from_list_of_coordinates(coordinates, default_value: str | int = 0, set_value: str | int = 1):
     if not coordinates:
@@ -26,13 +25,19 @@ class Grid:
     def __init__(self, grid: list[list[str | int]]):
         self._grid = grid
         self.height = len(grid)
-        self.width = len(grid[0])
+        self.width = len(grid[0]) if grid else 0
 
     def __getitem__(self, y):
         return self._grid[y]
 
     def __setitem__(self, y, data):
         self._grid[y] = data
+
+    def __contains__(self, pos):
+        return self.in_bounds(*pos)
+
+    def get(self, y, x, default=None):
+        return self._grid[y][x] if self.in_bounds(y, x) else default
 
     def __iter__(self):
         yield from self._grid

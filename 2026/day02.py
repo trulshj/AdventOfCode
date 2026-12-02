@@ -29,6 +29,6 @@ def part2(sequence):
     return total
 
 
-sequence = aoc.read().strip()
+sequence = aoc.read()
 aoc.p1(part1(sequence))
 aoc.p2(part2(sequence))

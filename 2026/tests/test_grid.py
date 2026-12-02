@@ -1,6 +1,6 @@
 import unittest
 
-from utils.grid import Grid
+from utils.grid import Grid, from_list_of_coordinates
 
 
 class FillClosedPathTests(unittest.TestCase):
@@ -43,6 +43,20 @@ class FillClosedPathTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     grid.fill_closed_path(points, "#", " ")
                 self.assertEqual(list(grid), [list("   ") for _ in range(3)])
+
+
+class GridBasicsTests(unittest.TestCase):
+    def test_empty_grid(self):
+        for grid in (Grid([]), from_list_of_coordinates([])):
+            self.assertEqual((grid.height, grid.width), (0, 0))
+            self.assertNotIn((0, 0), grid)
+
+    def test_contains_and_get(self):
+        grid = Grid([list("ab"), list("cd")])
+        self.assertIn((1, 1), grid)
+        self.assertNotIn((2, 0), grid)
+        self.assertEqual(grid.get(1, 0), "c")
+        self.assertEqual(grid.get(-1, 0, "#"), "#")
 
 
 if __name__ == "__main__":
