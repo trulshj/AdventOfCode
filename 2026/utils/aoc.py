@@ -1,15 +1,23 @@
+import sys
+from pathlib import Path
+
 import utils.callee as callee
 from utils.time import start_timer
 
 
-def print_title():
-    _, day = callee.get_caller_info()
-    print(f" AoC 2025 - Day {day} ".center(32, '#'))
+def _print_title():
+    main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+    if not main_file:
+        return
+    path = Path(main_file).resolve()
+    match = callee.DAY_RE.match(path.name)
+    if match:
+        year = path.parent.name
+        print(f" AoC {year} - Day {match.group(1)} ".center(32, "#"))
 
 
-def start():
-    print_title()
-    return start_timer()
+_print_title()
+_timer = start_timer()
 
 
 def p1(data):
@@ -18,13 +26,14 @@ def p1(data):
 
 def p2(data):
     print("Part 2:", data)
+    _timer.stop().print()
 
 
 def read():
     with open(callee.get_input_path()) as f:
-        return f.read()
+        return f.read().rstrip()
 
-
+    
 def readlines():
     with open(callee.get_input_path()) as f:
         return f.readlines()
