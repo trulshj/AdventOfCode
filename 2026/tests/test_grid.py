@@ -1,6 +1,6 @@
 import unittest
 
-from utils.grid import Grid, from_list_of_coordinates
+from utils.grid import Grid, from_list_of_coordinates, square_corners
 
 
 class FillClosedPathTests(unittest.TestCase):
@@ -57,6 +57,21 @@ class GridBasicsTests(unittest.TestCase):
         self.assertNotIn((2, 0), grid)
         self.assertEqual(grid.get(1, 0), "c")
         self.assertEqual(grid.get(-1, 0, "#"), "#")
+
+
+class SquareHelperTests(unittest.TestCase):
+    def test_coords_by_row(self):
+        grid = Grid([list("#.#"), list("..."), list(".#.")])
+        self.assertEqual(grid.coords_by_row("#"), {0: [0, 2], 2: [1]})
+
+    def test_square_corners_axis_aligned(self):
+        self.assertEqual(set(square_corners((0, 0), (2, 2))), {(0, 2), (2, 0)})
+
+    def test_square_corners_rotated(self):
+        self.assertEqual(set(square_corners((0, 2), (4, 2))), {(2, 0), (2, 4)})
+
+    def test_square_corners_off_grid(self):
+        self.assertIsNone(square_corners((0, 0), (0, 1)))
 
 
 if __name__ == "__main__":
