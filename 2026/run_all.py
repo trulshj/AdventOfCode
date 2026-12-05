@@ -33,10 +33,17 @@ BOLD, DIM, RED, YELLOW, GREEN, BLUE, MAGENTA, RESET = (
 PART_COLOURS = {1: BLUE, 2: MAGENTA}
 
 
+def day_number(path: Path) -> int:
+    match = DAY_RE.match(path.name)
+    if match is None:
+        raise ValueError(f"{path.name} is not a dayXX.py file")
+    return int(match.group(1))
+
+
 def find_days(selected: set[int]) -> list[Path]:
     days = sorted(p for p in ROOT.glob("day*.py") if DAY_RE.match(p.name))
     if selected:
-        days = [p for p in days if int(DAY_RE.match(p.name).group(1)) in selected]
+        days = [p for p in days if day_number(p) in selected]
     return days
 
 
@@ -54,6 +61,7 @@ def run_day(path: Path) -> dict:
 
     return {
         "name": path.stem,
+        "day": day_number(path),
         "ok": proc.returncode == 0,
         "error": proc.stderr.strip().splitlines()[-1:] if proc.returncode else [],
         "wall": wall,
@@ -121,53 +129,94 @@ def legend() -> str:
     return "  ".join(f"{c}█{RESET} part {k}" for k, c in PART_COLOURS.items())
 
 
+def fastest_per_day(results: list[dict]) -> list[dict]:
+    """The quickest working version of each day, e.g. day03_numpy over day03."""
+    best = {}
+    for r in results:
+        if r["ok"] and r["total"] is not None:
+            if r["day"] not in best or r["total"] < best[r["day"]]["total"]:
+                best[r["day"]] = r
+    return list(best.values())
+
+
+def ordered_rows(results: list[dict], counted: list[dict]) -> list[tuple[str, dict, dict | None]]:
+    """Each day's fastest version, with its other versions as a tree underneath.
+
+    Gives (label, result, main) per row, where main is None for a day's own row
+    and the day's fastest version for the rows under it.
+    """
+    fastest = {r["day"]: r for r in counted}
+    by_day: dict[int, list[dict]] = {}
+    for r in results:
+        by_day.setdefault(r["day"], []).append(r)
+
+    rows = []
+    for day, versions in sorted(by_day.items()):
+        main = fastest.get(day, versions[0])
+        others = sorted((v for v in versions if v is not main),
+                        key=lambda v: (not v["ok"], v["total"] or 0))
+        rows.append((main["name"], main, None))
+        for i, v in enumerate(others):
+            branch = "└" if i == len(others) - 1 else "├"
+            rows.append((f"  {branch} {v['name']}", v, main))
+    return rows
+
+
 def print_report(results: list[dict], show_answers: bool, runs: int):
     timed = [r for r in results if r["total"] is not None]
-    longest = max((r["total"] for r in timed), default=0)
-    grand_total = sum(r["total"] for r in timed)
+    # Sum, shares, bars and the slowest list only count one version per day
+    counted = fastest_per_day(results)
+    counted_names = {r["name"] for r in counted}
+    longest = max((r["total"] for r in counted), default=0)
+    grand_total = sum(r["total"] for r in counted)
     repeated = runs > 1
+    rows = ordered_rows(results, counted)
+    name_width = max([8] + [len(label) + 2 for label, _, _ in rows])
 
     spread_header = f"{'±':>10}" if repeated else ""
-    header = (f"{'Day':<8}{'Part 1':>10}{'Part 2':>10}{'Total':>10}"
+    header = (f"{'Day':<{name_width}}{'Part 1':>10}{'Part 2':>10}{'Total':>10}"
               f"{spread_header}{'Wall':>10}  ")
     width = bar_width(len(header))
     rule = "─" * (len(header) + width)
     print(f"\n{BOLD}{header}Share of total{RESET}  {legend()}")
     print(rule)
-    for r in results:
+    for label, r, main in rows:
         if not r["ok"]:
             msg = r["error"][0] if r["error"] else "failed"
-            print(f"{r['name']:<8}{RED}FAILED{RESET}  {DIM}{msg}{RESET}")
+            print(f"{label:<{name_width}}{RED}FAILED{RESET}  {DIM}{msg}{RESET}")
             continue
         p = r["parts"]
         total_colour = colour_for(r["total"]) if r["total"] is not None else ""
         spread = f"{DIM}{'±' + fmt(r['spread']):>10}{RESET}" if repeated else ""
-        line = (f"{r['name']:<8}{fmt(p.get(1)):>10}{fmt(p.get(2)):>10}"
+        line = (f"{label:<{name_width}}{fmt(p.get(1)):>10}{fmt(p.get(2)):>10}"
                 f"{total_colour}{fmt(r['total']):>10}{RESET}{spread}"
                 f"{DIM}{fmt(r['wall']):>10}{RESET}  ")
-        if r["total"] is not None:
-            share = r["total"] / grand_total if grand_total else 0
+        total = r["total"]
+        if total is not None and r["name"] in counted_names:
+            share = total / grand_total if grand_total else 0
             line += f"{bar(p, longest, width)} {DIM}{share:.0%}{RESET}"
+        elif total is not None and main is not None and main["name"] in counted_names:
+            line += f"{DIM}{total / main['total']:.1f}× slower{RESET}"
         print(line)
         if not r.get("consistent", True):
-            print(f"{'':<8}{YELLOW}answers differ between runs{RESET}")
+            print(f"{'':<{name_width}}{YELLOW}answers differ between runs{RESET}")
         if show_answers and r["answers"]:
             answers = "   ".join(f"p{k}: {v}" for k, v in sorted(r["answers"].items()))
-            print(f"{'':<8}{DIM}{answers}{RESET}")
+            print(f"{'':<{name_width}}{DIM}{answers}{RESET}")
 
     print(rule)
-    wall_total = sum(r["wall"] for r in results)
-    print(f"{BOLD}{'Sum':<8}{'':>20}{fmt(grand_total):>10}{RESET}"
+    wall_total = sum(r["wall"] for r in counted)
+    print(f"{BOLD}{'Sum':<{name_width}}{'':>20}{fmt(grand_total):>10}{RESET}"
           f"{' ' * len(spread_header)}{DIM}{fmt(wall_total):>10}{RESET}")
 
-    slowest = sorted(timed, key=lambda r: r["total"], reverse=True)[:3]
+    slowest = sorted(counted, key=lambda r: r["total"], reverse=True)[:3]
     if slowest:
         print(f"\n{BOLD}Slowest{RESET}")
         for i, r in enumerate(slowest, 1):
             parts = r["parts"]
             worst = max(parts, key=parts.get) if parts else None
             detail = f" (mostly part {worst})" if worst and len(parts) > 1 else ""
-            print(f"  {i}. {r['name']}  {colour_for(r['total'])}"
+            print(f"  {i}. {r['name']:<{name_width}}{colour_for(r['total'])}"
                   f"{fmt(r['total'])}{RESET}{detail}")
 
     failed = [r["name"] for r in results if not r["ok"]]
@@ -178,6 +227,8 @@ def print_report(results: list[dict], show_answers: bool, runs: int):
         print(f"\n{YELLOW}Answers changed between runs: {', '.join(unstable)}{RESET}")
     print(f"\n{DIM}Total = time inside the solution (from importing utils.aoc). "
           f"Wall = whole process, including interpreter startup.{RESET}")
+    if len(counted) < len(timed):
+        print(f"{DIM}Days with several versions count only the fastest in Sum and shares.{RESET}")
     if repeated:
         print(f"{DIM}Times are the median of {runs} runs; ± is half the range of Total.{RESET}")
 
