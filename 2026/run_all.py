@@ -4,28 +4,33 @@ Usage:
     uv run run_all.py            # all days
     uv run run_all.py 3 7 12     # only these days
     uv run run_all.py --answers  # also show the answers
+    uv run run_all.py -n 10      # median of 10 runs per day
 """
 
+import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from statistics import median
 
 from utils.input import DAY_RE
 from utils.timer import format_duration
 
 ROOT = Path(__file__).resolve().parent
 REPORT_ENV = "AOC_REPORT_FILE"  # must match utils.aoc.REPORT_ENV
-BAR_WIDTH = 24
+MIN_BAR_WIDTH, MAX_BAR_WIDTH = 10, 80
 
-BOLD, DIM, RED, YELLOW, GREEN, RESET = (
-    ("\033[1m", "\033[2m", "\033[31m", "\033[33m", "\033[32m", "\033[0m")
+BOLD, DIM, RED, YELLOW, GREEN, BLUE, MAGENTA, RESET = (
+    ("\033[1m", "\033[2m", "\033[31m", "\033[33m", "\033[32m", "\033[34m", "\033[35m", "\033[0m")
     if sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-    else ("",) * 6
+    else ("",) * 8
 )
+PART_COLOURS = {1: BLUE, 2: MAGENTA}
 
 
 def find_days(selected: set[int]) -> list[Path]:
@@ -58,6 +63,26 @@ def run_day(path: Path) -> dict:
     }
 
 
+def combine(runs: list[dict]) -> dict:
+    """Merge repeated runs of one day: median times, plus how much they varied."""
+    first, last = runs[0], runs[-1]
+    if not last["ok"]:
+        return last
+    totals = [r["total"] for r in runs if r["total"] is not None]
+    return {
+        **first,
+        "wall": median(r["wall"] for r in runs),
+        "total": median(totals) if totals else None,
+        # Half the range, so it reads as "median ± spread"
+        "spread": (max(totals) - min(totals)) / 2 if totals else None,
+        "parts": {
+            k: median(r["parts"][k] for r in runs if k in r["parts"])
+            for k in first["parts"]
+        },
+        "consistent": all(r["answers"] == first["answers"] for r in runs),
+    }
+
+
 def colour_for(seconds: float) -> str:
     if seconds >= 1:
         return RED
@@ -70,39 +95,70 @@ def fmt(seconds: float | None) -> str:
     return format_duration(seconds) if seconds is not None else "-"
 
 
-def bar(seconds: float, longest: float) -> str:
-    filled = round(BAR_WIDTH * seconds / longest) if longest else 0
-    return colour_for(seconds) + "█" * max(filled, 1 if seconds else 0) + RESET
+def bar_width(used: int) -> int:
+    """Whatever the terminal has left after `used` columns and the percentage."""
+    spare = shutil.get_terminal_size().columns - used - len(" 100%")
+    return max(MIN_BAR_WIDTH, min(spare, MAX_BAR_WIDTH))
 
 
-def print_report(results: list[dict], show_answers: bool):
+def bar(parts: dict[int, float], longest: float, width: int) -> str:
+    """Stacked bar with one coloured segment per part, scaled to the slowest day."""
+    if not longest:
+        return ""
+    p1, p2 = parts.get(1, 0), parts.get(2, 0)
+    # Round the running total so the segments always add up to the full bar
+    end1 = round(width * p1 / longest)
+    end2 = round(width * (p1 + p2) / longest)
+    widths = {1: end1, 2: end2 - end1}
+    if not end2 and p1 + p2:  # too fast to show: keep a sliver for the slower part
+        widths[1 if p1 >= p2 else 2] = 1
+    return "".join(PART_COLOURS[k] + "█" * w for k, w in widths.items()) + RESET
+
+
+def legend() -> str:
+    if not RESET:  # without colours the segments look identical
+        return ""
+    return "  ".join(f"{c}█{RESET} part {k}" for k, c in PART_COLOURS.items())
+
+
+def print_report(results: list[dict], show_answers: bool, runs: int):
     timed = [r for r in results if r["total"] is not None]
     longest = max((r["total"] for r in timed), default=0)
     grand_total = sum(r["total"] for r in timed)
+    repeated = runs > 1
 
-    header = f"{'Day':<8}{'Part 1':>10}{'Part 2':>10}{'Total':>10}{'Wall':>10}  "
-    print(f"\n{BOLD}{header}{'Share of total'}{RESET}")
-    print("─" * (len(header) + BAR_WIDTH))
+    spread_header = f"{'±':>10}" if repeated else ""
+    header = (f"{'Day':<8}{'Part 1':>10}{'Part 2':>10}{'Total':>10}"
+              f"{spread_header}{'Wall':>10}  ")
+    width = bar_width(len(header))
+    rule = "─" * (len(header) + width)
+    print(f"\n{BOLD}{header}Share of total{RESET}  {legend()}")
+    print(rule)
     for r in results:
         if not r["ok"]:
             msg = r["error"][0] if r["error"] else "failed"
             print(f"{r['name']:<8}{RED}FAILED{RESET}  {DIM}{msg}{RESET}")
             continue
         p = r["parts"]
+        total_colour = colour_for(r["total"]) if r["total"] is not None else ""
+        spread = f"{DIM}{'±' + fmt(r['spread']):>10}{RESET}" if repeated else ""
         line = (f"{r['name']:<8}{fmt(p.get(1)):>10}{fmt(p.get(2)):>10}"
-                f"{fmt(r['total']):>10}{DIM}{fmt(r['wall']):>10}{RESET}  ")
+                f"{total_colour}{fmt(r['total']):>10}{RESET}{spread}"
+                f"{DIM}{fmt(r['wall']):>10}{RESET}  ")
         if r["total"] is not None:
             share = r["total"] / grand_total if grand_total else 0
-            line += f"{bar(r['total'], longest)} {DIM}{share:.0%}{RESET}"
+            line += f"{bar(p, longest, width)} {DIM}{share:.0%}{RESET}"
         print(line)
+        if not r.get("consistent", True):
+            print(f"{'':<8}{YELLOW}answers differ between runs{RESET}")
         if show_answers and r["answers"]:
             answers = "   ".join(f"p{k}: {v}" for k, v in sorted(r["answers"].items()))
             print(f"{'':<8}{DIM}{answers}{RESET}")
 
-    print("─" * (len(header) + BAR_WIDTH))
+    print(rule)
     wall_total = sum(r["wall"] for r in results)
     print(f"{BOLD}{'Sum':<8}{'':>20}{fmt(grand_total):>10}{RESET}"
-          f"{DIM}{fmt(wall_total):>10}{RESET}")
+          f"{' ' * len(spread_header)}{DIM}{fmt(wall_total):>10}{RESET}")
 
     slowest = sorted(timed, key=lambda r: r["total"], reverse=True)[:3]
     if slowest:
@@ -117,26 +173,53 @@ def print_report(results: list[dict], show_answers: bool):
     failed = [r["name"] for r in results if not r["ok"]]
     if failed:
         print(f"\n{RED}{len(failed)} failed: {', '.join(failed)}{RESET}")
+    unstable = [r["name"] for r in results if not r.get("consistent", True)]
+    if unstable:
+        print(f"\n{YELLOW}Answers changed between runs: {', '.join(unstable)}{RESET}")
     print(f"\n{DIM}Total = time inside the solution (from importing utils.aoc). "
           f"Wall = whole process, including interpreter startup.{RESET}")
+    if repeated:
+        print(f"{DIM}Times are the median of {runs} runs; ± is half the range of Total.{RESET}")
+
+
+def positive_int(value: str) -> int:
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run every dayXX.py and report runtimes.")
+    parser.add_argument("days", nargs="*", type=int, help="only run these days")
+    parser.add_argument("--answers", action="store_true", help="also show the answers")
+    parser.add_argument("-n", "--runs", type=positive_int, default=1, metavar="N",
+                        help="run each day N times and report the median")
+    return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
-    show_answers = "--answers" in argv
-    selected = {int(a) for a in argv if a.isdigit()}
-    days = find_days(selected)
+    args = parse_args(argv)
+    days = find_days(set(args.days))
     if not days:
         print("No solutions found.")
         return 1
 
     results = []
     for path in days:
-        print(f"{DIM}running {path.name}...{RESET}", end="\r", flush=True)
-        results.append(run_day(path))
-    print(" " * 30, end="\r")
+        runs = []
+        for i in range(args.runs):
+            count = f" ({i + 1}/{args.runs})" if args.runs > 1 else ""
+            print(f"{DIM}running {path.name}{count}...{RESET}", end="\r", flush=True)
+            runs.append(run_day(path))
+            if not runs[-1]["ok"]:
+                break  # no point repeating a crash
+        results.append(combine(runs))
+    print(" " * 40, end="\r")
 
-    print_report(results, show_answers)
-    return 0 if all(r["ok"] for r in results) else 1
+    print_report(results, args.answers, args.runs)
+    ok = all(r["ok"] and r.get("consistent", True) for r in results)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
-import utils.aoc as aoc
 from collections import Counter
 from itertools import pairwise
+
+import utils.aoc as aoc
 
 ROYGBV = "roygbv"
 START = "r"
