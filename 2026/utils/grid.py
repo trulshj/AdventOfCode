@@ -8,7 +8,9 @@ def input_grid():
     return Grid([list(line) for line in _input.raw().splitlines()])
 
 
-def from_list_of_coordinates(coordinates, default_value: str | int = 0, set_value: str | int = 1):
+def from_list_of_coordinates(
+    coordinates, default_value: str | int = 0, set_value: str | int = 1
+):
     """Create a Grid from a list of coordinates, setting specified cells to set_value and others to default_value."""
     if not coordinates:
         return Grid([])
@@ -19,10 +21,11 @@ def from_list_of_coordinates(coordinates, default_value: str | int = 0, set_valu
         grid_data[y][x] = set_value
     return Grid(grid_data)
 
+
 class Grid:
     """Class representing a 2D grid with various utility methods."""
-    DELTAS = [(0, 1), (0, -1), (1, 0), (-1, 0),
-              (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+    DELTAS = [(0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]
     ORTHO_DELTAS = [(0, 1), (0, -1), (1, 0), (-1, 0)]
 
     def __init__(self, grid: list[list[str | int]]):
@@ -148,22 +151,22 @@ class Grid:
 
 def left(p: tuple[int, int]):
     """Return the coordinates to the left of the given point."""
-    return (p[0], p[1]-1)
+    return (p[0], p[1] - 1)
 
 
 def right(p: tuple[int, int]):
     """Return the coordinates to the right of the given point."""
-    return (p[0], p[1]+1)
+    return (p[0], p[1] + 1)
 
 
 def up(p: tuple[int, int]):
     """Return the coordinates above the given point."""
-    return (p[0]-1, p[1])
+    return (p[0] - 1, p[1])
 
 
 def down(p: tuple[int, int]):
     """Return the coordinates below the given point."""
-    return (p[0]+1, p[1])
+    return (p[0] + 1, p[1])
 
 
 def square_corners(p1: tuple[int, int], p2: tuple[int, int]):
