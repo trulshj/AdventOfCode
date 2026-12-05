@@ -55,6 +55,15 @@ def lines() -> list[str]:
     return read().splitlines()
 
 
+def coords(char) -> set[tuple[int, int]]:
+    return {
+        (y, x)
+        for y, line in enumerate(lines())
+        for x, c in enumerate(line)
+        if c == char
+    }
+
+
 def sections() -> list[list[str]]:
     """Blank-line separated blocks, each split into lines."""
     return [block.splitlines() for block in read().split("\n\n")]
